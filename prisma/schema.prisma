@@ -1,0 +1,684 @@
+// ─────────────────────────────────────────────────────────
+// CreativeHub - Complete Database Schema
+// ─────────────────────────────────────────────────────────
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── Enums ───────────────────────────────────────────────
+
+enum UserRole {
+  CONSUMER
+  CREATIVE
+  ADMIN
+}
+
+enum CreativeCategory {
+  PHOTOGRAPHER
+  DJ
+  GRAPHIC_DESIGNER
+  MOTION_DESIGNER
+  PAINTER
+  VIDEOGRAPHER
+  ILLUSTRATOR
+  MUSIC_PRODUCER
+  FASHION_DESIGNER
+  ANIMATOR
+  CRAFTSMAN
+  EVENT_DECORATOR
+  MAKEUP_ARTIST
+  CONTENT_CREATOR
+  OTHER
+}
+
+enum ProductType {
+  DIGITAL
+  PHYSICAL
+  SERVICE
+}
+
+enum OrderStatus {
+  PENDING
+  CONFIRMED
+  PROCESSING
+  SHIPPED
+  DELIVERED
+  COMPLETED
+  CANCELLED
+  REFUNDED
+  DISPUTED
+}
+
+enum PaymentMethod {
+  STRIPE
+  PAYSTACK
+  MTN_MOMO
+  TELECEL_CASH
+  AIRTELTIGO_CASH
+}
+
+enum PaymentStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+  REFUNDED
+}
+
+enum BookingStatus {
+  PENDING
+  CONFIRMED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+  NO_SHOW
+}
+
+enum NotificationType {
+  FOLLOW
+  LIKE
+  COMMENT
+  ORDER
+  MESSAGE
+  BOOKING
+  SYSTEM
+  PAYOUT
+}
+
+enum MediaType {
+  IMAGE
+  VIDEO
+  AUDIO
+  DOCUMENT
+  THREE_D
+}
+
+enum ContentVisibility {
+  PUBLIC
+  PRIVATE
+  FOLLOWERS_ONLY
+  PAID
+}
+
+enum ReportReason {
+  SPAM
+  INAPPROPRIATE
+  COPYRIGHT
+  HARASSMENT
+  FRAUD
+  OTHER
+}
+
+enum ReportStatus {
+  PENDING
+  REVIEWING
+  RESOLVED
+  DISMISSED
+}
+
+// ─── Auth (NextAuth) ─────────────────────────────────────
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@index([userId])
+  @@map("accounts")
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("sessions")
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+  @@map("verification_tokens")
+}
+
+// ─── User ────────────────────────────────────────────────
+
+model User {
+  id             String    @id @default(cuid())
+  name           String?
+  email          String    @unique
+  emailVerified  DateTime?
+  hashedPassword String?
+  image          String?
+  coverImage     String?
+  bio            String?   @db.Text
+  role           UserRole  @default(CONSUMER)
+  isActive       Boolean   @default(true)
+  isBanned       Boolean   @default(false)
+  onboardingDone Boolean   @default(false)
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  // Relations
+  accounts       Account[]
+  sessions       Session[]
+  creativeProfile CreativeProfile?
+  posts          Post[]
+  likes          Like[]
+  comments       Comment[]
+  savedItems     SavedItem[]
+  orders         Order[]          @relation("BuyerOrders")
+  products       Product[]
+  bookingsAsClient  Booking[]     @relation("ClientBookings")
+  bookingsAsCreative Booking[]    @relation("CreativeBookings")
+  sentMessages   Message[]        @relation("SentMessages")
+  receivedMessages Message[]      @relation("ReceivedMessages")
+  conversations  ConversationParticipant[]
+  notifications  Notification[]
+  following      Follow[]         @relation("Following")
+  followers      Follow[]         @relation("Followers")
+  reviews        Review[]         @relation("ReviewAuthor")
+  receivedReviews Review[]        @relation("ReviewTarget")
+  reports        Report[]         @relation("Reporter")
+  reportedContent Report[]        @relation("ReportedUser")
+  payoutAccounts PayoutAccount[]
+  earnings       Earning[]
+
+  @@index([email])
+  @@index([role])
+  @@map("users")
+}
+
+// ─── Creative Profile ────────────────────────────────────
+
+model CreativeProfile {
+  id             String            @id @default(cuid())
+  userId         String            @unique
+  slug           String            @unique
+  displayName    String
+  tagline        String?
+  about          String?           @db.Text
+  category       CreativeCategory
+  subcategories  String[]
+  skills         String[]
+  location       String?
+  website        String?
+  socialLinks    Json?
+  isVerified     Boolean           @default(false)
+  isFeatured     Boolean           @default(false)
+  hourlyRate     Decimal?          @db.Decimal(10, 2)
+  currency       String            @default("GHS")
+  availableForHire Boolean         @default(true)
+  portfolioOrder String[]
+  totalViews     Int               @default(0)
+  totalLikes     Int               @default(0)
+  rating         Decimal           @default(0) @db.Decimal(3, 2)
+  reviewCount    Int               @default(0)
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+
+  user           User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  services       Service[]
+
+  @@index([slug])
+  @@index([category])
+  @@index([isFeatured])
+  @@map("creative_profiles")
+}
+
+// ─── Posts (Portfolio Items / Feed Content) ──────────────
+
+model Post {
+  id          String            @id @default(cuid())
+  userId      String
+  title       String
+  description String?           @db.Text
+  slug        String            @unique
+  category    CreativeCategory
+  tags        String[]
+  visibility  ContentVisibility @default(PUBLIC)
+  isPinned    Boolean           @default(false)
+  viewCount   Int               @default(0)
+  likeCount   Int               @default(0)
+  commentCount Int              @default(0)
+  shareCount  Int               @default(0)
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+
+  user        User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  media       PostMedia[]
+  likes       Like[]
+  comments    Comment[]
+  savedBy     SavedItem[]
+
+  @@index([userId])
+  @@index([category])
+  @@index([createdAt(sort: Desc)])
+  @@index([likeCount(sort: Desc)])
+  @@map("posts")
+}
+
+model PostMedia {
+  id        String    @id @default(cuid())
+  postId    String
+  url       String
+  publicId  String?
+  type      MediaType
+  width     Int?
+  height    Int?
+  duration  Int?
+  size      Int?
+  order     Int       @default(0)
+  createdAt DateTime  @default(now())
+
+  post      Post      @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  @@index([postId])
+  @@map("post_media")
+}
+
+// ─── Products & Marketplace ──────────────────────────────
+
+model Product {
+  id            String        @id @default(cuid())
+  userId        String
+  title         String
+  slug          String        @unique
+  description   String        @db.Text
+  shortDesc     String?
+  type          ProductType
+  price         Decimal       @db.Decimal(10, 2)
+  comparePrice  Decimal?      @db.Decimal(10, 2)
+  currency      String        @default("GHS")
+  category      CreativeCategory
+  tags          String[]
+  images        Json
+  files         Json?
+  previewUrl    String?
+  downloadUrl   String?
+  stock         Int?
+  sold          Int           @default(0)
+  isActive      Boolean       @default(true)
+  isFeatured    Boolean       @default(false)
+  isFree        Boolean       @default(false)
+  rating        Decimal       @default(0) @db.Decimal(3, 2)
+  reviewCount   Int           @default(0)
+  viewCount     Int           @default(0)
+  metadata      Json?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  user          User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  orderItems    OrderItem[]
+  reviews       Review[]
+  savedBy       SavedItem[]
+
+  @@index([userId])
+  @@index([category])
+  @@index([type])
+  @@index([isActive, isFeatured])
+  @@index([createdAt(sort: Desc)])
+  @@map("products")
+}
+
+// ─── Services ────────────────────────────────────────────
+
+model Service {
+  id              String           @id @default(cuid())
+  creativeId      String
+  title           String
+  slug            String           @unique
+  description     String           @db.Text
+  category        CreativeCategory
+  deliveryTime    Int
+  price           Decimal          @db.Decimal(10, 2)
+  currency        String           @default("GHS")
+  revisions       Int              @default(1)
+  features        String[]
+  images          Json?
+  isActive        Boolean          @default(true)
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  creative        CreativeProfile  @relation(fields: [creativeId], references: [id], onDelete: Cascade)
+  bookings        Booking[]
+
+  @@index([creativeId])
+  @@index([category])
+  @@map("services")
+}
+
+// ─── Orders ──────────────────────────────────────────────
+
+model Order {
+  id              String        @id @default(cuid())
+  orderNumber     String        @unique
+  buyerId         String
+  status          OrderStatus   @default(PENDING)
+  subtotal        Decimal       @db.Decimal(10, 2)
+  tax             Decimal       @default(0) @db.Decimal(10, 2)
+  total           Decimal       @db.Decimal(10, 2)
+  currency        String        @default("GHS")
+  paymentMethod   PaymentMethod
+  paymentStatus   PaymentStatus @default(PENDING)
+  paymentRef      String?
+  shippingAddress Json?
+  notes           String?       @db.Text
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  buyer           User          @relation("BuyerOrders", fields: [buyerId], references: [id])
+  items           OrderItem[]
+  payment         Payment?
+
+  @@index([buyerId])
+  @@index([status])
+  @@index([createdAt(sort: Desc)])
+  @@map("orders")
+}
+
+model OrderItem {
+  id          String   @id @default(cuid())
+  orderId     String
+  productId   String
+  sellerId    String
+  quantity    Int      @default(1)
+  unitPrice   Decimal  @db.Decimal(10, 2)
+  total       Decimal  @db.Decimal(10, 2)
+  createdAt   DateTime @default(now())
+
+  order       Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product     Product  @relation(fields: [productId], references: [id])
+
+  @@index([orderId])
+  @@index([sellerId])
+  @@map("order_items")
+}
+
+// ─── Payments ────────────────────────────────────────────
+
+model Payment {
+  id              String        @id @default(cuid())
+  orderId         String        @unique
+  amount          Decimal       @db.Decimal(10, 2)
+  currency        String        @default("GHS")
+  method          PaymentMethod
+  status          PaymentStatus @default(PENDING)
+  providerRef     String?
+  providerData    Json?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  order           Order         @relation(fields: [orderId], references: [id])
+
+  @@index([status])
+  @@map("payments")
+}
+
+// ─── Bookings ────────────────────────────────────────────
+
+model Booking {
+  id            String        @id @default(cuid())
+  serviceId     String
+  clientId      String
+  creativeId    String
+  status        BookingStatus @default(PENDING)
+  date          DateTime
+  endDate       DateTime?
+  notes         String?       @db.Text
+  price         Decimal       @db.Decimal(10, 2)
+  currency      String        @default("GHS")
+  paymentMethod PaymentMethod?
+  paymentStatus PaymentStatus @default(PENDING)
+  paymentRef    String?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  service       Service       @relation(fields: [serviceId], references: [id])
+  client        User          @relation("ClientBookings", fields: [clientId], references: [id])
+  creative      User          @relation("CreativeBookings", fields: [creativeId], references: [id])
+
+  @@index([clientId])
+  @@index([creativeId])
+  @@index([status])
+  @@map("bookings")
+}
+
+// ─── Social: Likes, Comments, Follows, Saves ─────────────
+
+model Like {
+  id        String   @id @default(cuid())
+  userId    String
+  postId    String
+  createdAt DateTime @default(now())
+
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  post      Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, postId])
+  @@index([postId])
+  @@map("likes")
+}
+
+model Comment {
+  id        String    @id @default(cuid())
+  userId    String
+  postId    String
+  parentId  String?
+  content   String    @db.Text
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  post      Post      @relation(fields: [postId], references: [id], onDelete: Cascade)
+  parent    Comment?  @relation("CommentReplies", fields: [parentId], references: [id])
+  replies   Comment[] @relation("CommentReplies")
+
+  @@index([postId])
+  @@index([parentId])
+  @@map("comments")
+}
+
+model Follow {
+  id          String   @id @default(cuid())
+  followerId  String
+  followingId String
+  createdAt   DateTime @default(now())
+
+  follower    User     @relation("Following", fields: [followerId], references: [id], onDelete: Cascade)
+  following   User     @relation("Followers", fields: [followingId], references: [id], onDelete: Cascade)
+
+  @@unique([followerId, followingId])
+  @@index([followingId])
+  @@map("follows")
+}
+
+model SavedItem {
+  id        String   @id @default(cuid())
+  userId    String
+  postId    String?
+  productId String?
+  createdAt DateTime @default(now())
+
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  post      Post?    @relation(fields: [postId], references: [id], onDelete: Cascade)
+  product   Product? @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, postId])
+  @@unique([userId, productId])
+  @@map("saved_items")
+}
+
+// ─── Messaging ───────────────────────────────────────────
+
+model Conversation {
+  id           String                    @id @default(cuid())
+  lastMessage  String?
+  lastActivity DateTime                  @default(now())
+  createdAt    DateTime                  @default(now())
+
+  participants ConversationParticipant[]
+  messages     Message[]
+
+  @@index([lastActivity(sort: Desc)])
+  @@map("conversations")
+}
+
+model ConversationParticipant {
+  id             String       @id @default(cuid())
+  conversationId String
+  userId         String
+  lastRead       DateTime     @default(now())
+  createdAt      DateTime     @default(now())
+
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([conversationId, userId])
+  @@index([userId])
+  @@map("conversation_participants")
+}
+
+model Message {
+  id             String        @id @default(cuid())
+  conversationId String
+  senderId       String
+  receiverId     String
+  content        String        @db.Text
+  attachments    Json?
+  isRead         Boolean       @default(false)
+  createdAt      DateTime      @default(now())
+
+  conversation   Conversation  @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender         User          @relation("SentMessages", fields: [senderId], references: [id])
+  receiver       User          @relation("ReceivedMessages", fields: [receiverId], references: [id])
+
+  @@index([conversationId])
+  @@index([senderId])
+  @@index([receiverId])
+  @@map("messages")
+}
+
+// ─── Notifications ───────────────────────────────────────
+
+model Notification {
+  id        String           @id @default(cuid())
+  userId    String
+  type      NotificationType
+  title     String
+  message   String
+  data      Json?
+  isRead    Boolean          @default(false)
+  createdAt DateTime         @default(now())
+
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead])
+  @@index([createdAt(sort: Desc)])
+  @@map("notifications")
+}
+
+// ─── Reviews ─────────────────────────────────────────────
+
+model Review {
+  id        String   @id @default(cuid())
+  authorId  String
+  targetId  String
+  productId String?
+  rating    Int
+  title     String?
+  content   String   @db.Text
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  author    User     @relation("ReviewAuthor", fields: [authorId], references: [id])
+  target    User     @relation("ReviewTarget", fields: [targetId], references: [id])
+  product   Product? @relation(fields: [productId], references: [id])
+
+  @@index([targetId])
+  @@index([productId])
+  @@map("reviews")
+}
+
+// ─── Reports & Moderation ────────────────────────────────
+
+model Report {
+  id           String       @id @default(cuid())
+  reporterId   String
+  reportedId   String?
+  contentType  String
+  contentId    String
+  reason       ReportReason
+  description  String?      @db.Text
+  status       ReportStatus @default(PENDING)
+  resolvedBy   String?
+  resolvedAt   DateTime?
+  createdAt    DateTime     @default(now())
+
+  reporter     User         @relation("Reporter", fields: [reporterId], references: [id])
+  reportedUser User?        @relation("ReportedUser", fields: [reportedId], references: [id])
+
+  @@index([status])
+  @@map("reports")
+}
+
+// ─── Payouts & Earnings ──────────────────────────────────
+
+model PayoutAccount {
+  id          String   @id @default(cuid())
+  userId      String
+  provider    String
+  accountData Json
+  isDefault   Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("payout_accounts")
+}
+
+model Earning {
+  id          String   @id @default(cuid())
+  userId      String
+  amount      Decimal  @db.Decimal(10, 2)
+  fee         Decimal  @default(0) @db.Decimal(10, 2)
+  net         Decimal  @db.Decimal(10, 2)
+  currency    String   @default("GHS")
+  source      String
+  sourceId    String
+  isPaidOut   Boolean  @default(false)
+  paidOutAt   DateTime?
+  createdAt   DateTime @default(now())
+
+  user        User     @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@index([isPaidOut])
+  @@map("earnings")
+}
